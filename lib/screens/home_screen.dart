@@ -69,14 +69,14 @@ class _HomeScreenState extends State<HomeScreen>
   void _initAnimations() {
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 650),
+      duration: const Duration(milliseconds: 520),
     );
 
-    // Staggered silky smooth curves using Interval
+    // Logo glides down smoothly from slightly above to center
     _logoFadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _animController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
       ),
     );
     _logoSlideAnim = Tween<Offset>(
@@ -85,30 +85,32 @@ class _HomeScreenState extends State<HomeScreen>
     ).animate(
       CurvedAnimation(
         parent: _animController,
-        curve: const Interval(0.0, 0.65, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.72, curve: Curves.easeOutQuart),
       ),
     );
 
+    // App name & header rise smoothly from below to center
     _headerFadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _animController,
-        curve: const Interval(0.2, 0.75, curve: Curves.easeOut),
+        curve: const Interval(0.14, 0.74, curve: Curves.easeOut),
       ),
     );
     _headerSlideAnim = Tween<Offset>(
-      begin: const Offset(0.0, 0.2),
+      begin: const Offset(0.0, 0.20),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
         parent: _animController,
-        curve: const Interval(0.2, 0.85, curve: Curves.easeOutCubic),
+        curve: const Interval(0.14, 0.85, curve: Curves.easeOutQuart),
       ),
     );
 
+    // Select PDF card rises smoothly from below
     _buttonFadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _animController,
-        curve: const Interval(0.35, 0.9, curve: Curves.easeOut),
+        curve: const Interval(0.24, 0.90, curve: Curves.easeOut),
       ),
     );
     _buttonSlideAnim = Tween<Offset>(
@@ -117,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen>
     ).animate(
       CurvedAnimation(
         parent: _animController,
-        curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+        curve: const Interval(0.24, 1.0, curve: Curves.easeOutQuart),
       ),
     );
 
