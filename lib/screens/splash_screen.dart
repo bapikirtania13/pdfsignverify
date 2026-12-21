@@ -28,19 +28,15 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
     _controller = AnimationController(
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 440),
       vsync: this,
     );
 
-    // Logo glides down smoothly from slightly above to center
-    _logoOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
-      ),
-    );
+    // Logo starts visible for seamless handoff from the native Android splash icon,
+    // settling smoothly from slightly larger & higher into exact center position
+    _logoOpacity = const AlwaysStoppedAnimation<double>(1.0);
     _logoSlide = Tween<Offset>(
-      begin: const Offset(0.0, -0.24),
+      begin: const Offset(0.0, -0.08),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
@@ -48,7 +44,7 @@ class _SplashScreenState extends State<SplashScreen>
         curve: const Interval(0.0, 0.78, curve: Curves.easeOutQuart),
       ),
     );
-    _logoScale = Tween<double>(begin: 0.90, end: 1.0).animate(
+    _logoScale = Tween<double>(begin: 1.10, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
         curve: const Interval(0.0, 0.78, curve: Curves.easeOutQuart),
@@ -59,7 +55,7 @@ class _SplashScreenState extends State<SplashScreen>
     _titleOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.14, 0.72, curve: Curves.easeOut),
+        curve: const Interval(0.08, 0.68, curve: Curves.easeOut),
       ),
     );
     _titleSlide = Tween<Offset>(
@@ -68,7 +64,7 @@ class _SplashScreenState extends State<SplashScreen>
     ).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.14, 0.85, curve: Curves.easeOutQuart),
+        curve: const Interval(0.08, 0.85, curve: Curves.easeOutQuart),
       ),
     );
 
@@ -76,7 +72,7 @@ class _SplashScreenState extends State<SplashScreen>
     _subtitleOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.24, 0.86, curve: Curves.easeOut),
+        curve: const Interval(0.18, 0.82, curve: Curves.easeOut),
       ),
     );
     _subtitleSlide = Tween<Offset>(
@@ -85,7 +81,7 @@ class _SplashScreenState extends State<SplashScreen>
     ).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.24, 0.95, curve: Curves.easeOutQuart),
+        curve: const Interval(0.18, 0.95, curve: Curves.easeOutQuart),
       ),
     );
 
@@ -93,7 +89,7 @@ class _SplashScreenState extends State<SplashScreen>
     _versionOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.32, 1.0, curve: Curves.easeOut),
+        curve: const Interval(0.26, 1.0, curve: Curves.easeOut),
       ),
     );
     _versionSlide = Tween<Offset>(
@@ -102,7 +98,7 @@ class _SplashScreenState extends State<SplashScreen>
     ).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.32, 1.0, curve: Curves.easeOutQuart),
+        curve: const Interval(0.26, 1.0, curve: Curves.easeOutQuart),
       ),
     );
 
@@ -112,12 +108,12 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _handleStartupAndAppOpenAd() async {
-    // Keep splash visible briefly so the 520ms intro animation settles cleanly
-    final minSplashFuture = Future.delayed(const Duration(milliseconds: 680));
+    // Keep splash visible briefly so the 440ms intro animation settles cleanly
+    final minSplashFuture = Future.delayed(const Duration(milliseconds: 520));
 
-    // Concurrently wait for App Open Ad to preload (capped at 1500ms for fast startup)
+    // Concurrently wait for App Open Ad to preload (capped at 1200ms for fast startup)
     final adLoaded = await AdService.waitForFirstAppOpenAd(
-      timeout: const Duration(milliseconds: 1500),
+      timeout: const Duration(milliseconds: 1200),
     );
 
     await minSplashFuture;
