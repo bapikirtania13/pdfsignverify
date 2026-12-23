@@ -112,6 +112,10 @@ dependencies {
     // Google Mobile Ads Mediation Adapter for Meta Audience Network (Facebook)
     // Certified with Meta Audience Network SDK v6.22
     implementation("com.google.ads.mediation:facebook:6.22.0.1")
+
+    // Google Play In-App Updates API (automatic Play Store update detection & updates)
+    implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
 }
 
 flutter {

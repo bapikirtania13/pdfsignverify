@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../services/verification_service.dart';
 import '../services/history_service.dart';
 import '../services/ad_service.dart';
+import '../services/update_service.dart';
 import '../widgets/app_banner_ad_widget.dart';
 import '../widgets/app_native_ad_widget.dart';
 import '../widgets/bouncing_tap.dart';
@@ -41,7 +42,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   String? _selectedFilePath;
   String? _selectedFileUri;
   String? _selectedFileName;
@@ -62,8 +63,27 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadHistory();
     _initAnimations();
+    UpdateService.initialize(onUpdateDownloaded: _showUpdateDownloadedSnackBar);
+    UpdateService.checkForUpdate(silent: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      UpdateService.checkForUpdate(silent: true);
+    }
+  }
+
+  void _showUpdateDownloadedSnackBar() {
+    if (!mounted) return;
+    AppSnackBar.show(
+      context,
+      message: 'New update ready! Open the i button to restart & install.',
+      duration: const Duration(seconds: 4),
+    );
   }
 
   void _initAnimations() {
@@ -128,6 +148,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _animController.dispose();
     super.dispose();
   }
@@ -1433,155 +1454,239 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _handleNewUpdateTap(BuildContext dialogContext) async {
+    final current = UpdateService.currentState;
+
+    if (current.status == AppUpdateStatus.downloaded) {
+      Navigator.pop(dialogContext);
+      await UpdateService.completeUpdate();
+      return;
+    }
+
+    if (current.status == AppUpdateStatus.updateAvailable) {
+      final result = await UpdateService.startUpdate();
+      if (result == 'FALLBACK_STORE') {
+        await UpdateService.openPlayStore();
+      } else if (result == 'COMPLETING' && dialogContext.mounted) {
+        Navigator.pop(dialogContext);
+      }
+      return;
+    }
+
+    // Re-check Google Play Store live when user taps "New Update"
+    final refreshed = await UpdateService.checkForUpdate(silent: false);
+    if (!mounted) return;
+
+    if (refreshed.status == AppUpdateStatus.downloaded) {
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+      await UpdateService.completeUpdate();
+    } else if (refreshed.status == AppUpdateStatus.updateAvailable) {
+      final result = await UpdateService.startUpdate();
+      if (result == 'FALLBACK_STORE') {
+        await UpdateService.openPlayStore();
+      }
+    } else if (refreshed.status == AppUpdateStatus.upToDate) {
+      AppSnackBar.show(
+        context,
+        message: refreshed.currentVersion.isNotEmpty
+            ? 'You are on the latest version (v${refreshed.currentVersion}).'
+            : 'You are on the latest version.',
+        duration: const Duration(seconds: 2),
+      );
+    } else {
+      await UpdateService.openPlayStore();
+    }
+  }
+
   void _showAboutDialog() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    UpdateService.checkForUpdate(silent: true);
 
     showDialog(
       context: context,
-      builder: (context) => Dialog(
+      builder: (dialogContext) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         child: SingleChildScrollView(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // 1. App Logo (Clean transparent PNG)
-                SizedBox(
-                  width: 82,
-                  height: 82,
-                  child: Image.asset(
-                    'assets/icon/app_logo.png',
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                const SizedBox(height: 14),
+            child: ValueListenableBuilder<AppUpdateState>(
+              valueListenable: UpdateService.stateNotifier,
+              builder: (context, updateState, _) {
+                final versionLabel = updateState.currentVersion.isNotEmpty
+                    ? 'v${updateState.currentVersion}'
+                    : 'v1.0.18';
+                final hasUpdate = updateState.hasUpdate;
 
-                // 2. Title & Version Badge
-                Text(
-                  'PDF Sign Verify',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: isDark ? Colors.white : Colors.grey.shade900,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'v1.0.18 • Digital Signature Engine',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
+                String updateSubtitle;
+                switch (updateState.status) {
+                  case AppUpdateStatus.downloaded:
+                    updateSubtitle = 'Update ready — tap to restart & install';
+                    break;
+                  case AppUpdateStatus.updateAvailable:
+                    updateSubtitle = 'New version available on Google Play Store';
+                    break;
+                  case AppUpdateStatus.checking:
+                    updateSubtitle = 'Checking Google Play Store...';
+                    break;
+                  case AppUpdateStatus.upToDate:
+                    updateSubtitle = 'You are on the latest version ($versionLabel)';
+                    break;
+                  case AppUpdateStatus.unavailable:
+                    updateSubtitle = 'Check Google Play Store for new updates';
+                    break;
+                }
 
-                // 3. Professional Overview Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? AppTheme.darkSurfaceVariant
-                        : Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 1. App Logo (Clean transparent PNG)
+                    SizedBox(
+                      width: 82,
+                      height: 82,
+                      child: Image.asset(
+                        'assets/icon/app_logo.png',
+                        fit: BoxFit.contain,
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    children: [
-                      _buildAboutFeatureItem(
-                        Icons.verified_user_rounded,
-                        'Cryptographic Verification',
-                        'Standard CMS/PKCS#7 signature validation',
-                        isDark,
-                      ),
-                      const SizedBox(height: 10),
-                      _buildAboutFeatureItem(
-                        Icons.lock_outline_rounded,
-                        '100% On-Device Privacy',
-                        'Documents are inspected locally and never uploaded',
-                        isDark,
-                      ),
-                      const SizedBox(height: 10),
-                      _buildAboutFeatureItem(
-                        Icons.check_circle_outline_rounded,
-                        'Official Verified Display',
-                        'Generates authentic verified green checkmark preview',
-                        isDark,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
+                    const SizedBox(height: 14),
 
-                // 4. Privacy Policy, Terms, Feedback & Open Source Links Section
-                _buildLinkTile(
-                  icon: Icons.privacy_tip_outlined,
-                  title: 'Privacy Policy',
-                  subtitle: 'Read our data protection & privacy terms',
-                  onTap: () => _openUrl(privacyPolicyUrl),
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 10),
-                _buildLinkTile(
-                  icon: Icons.description_outlined,
-                  title: 'Terms & Conditions',
-                  subtitle: 'Read our service terms & legal disclaimer',
-                  onTap: () => _openUrl(termsAndConditionsUrl),
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 10),
-                _buildLinkTile(
-                  icon: Icons.feedback_outlined,
-                  title: 'Feedback & Support',
-                  subtitle: 'Share suggestions or get technical help',
-                  onTap: () => _openUrl(feedbackUrl),
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 10),
-                _buildLinkTile(
-                  icon: Icons.code_rounded,
-                  title: 'Source Code & License',
-                  subtitle: 'Open source under GNU AGPLv3 on GitHub',
-                  onTap: () => _openUrl(githubSourceUrl),
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 22),
-
-                // 5. Done Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    // 2. Title & Version Badge
+                    Text(
+                      'PDF Sign Verify',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? Colors.white : Colors.grey.shade900,
+                        letterSpacing: 0.3,
                       ),
-                      elevation: 1,
                     ),
-                    child: const Text(
-                      'Done',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '$versionLabel • Digital Signature Engine',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
+                    const SizedBox(height: 18),
+
+                    // 3. Professional Overview Card
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSurfaceVariant
+                            : Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isDark ? Colors.grey.shade800 : Colors.grey.shade200,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          _buildAboutFeatureItem(
+                            Icons.verified_user_rounded,
+                            'Cryptographic Verification',
+                            'Standard CMS/PKCS#7 signature validation',
+                            isDark,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildAboutFeatureItem(
+                            Icons.lock_outline_rounded,
+                            '100% On-Device Privacy',
+                            'Documents are inspected locally and never uploaded',
+                            isDark,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildAboutFeatureItem(
+                            Icons.check_circle_outline_rounded,
+                            'Official Verified Display',
+                            'Generates authentic verified green checkmark preview',
+                            isDark,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // 4. New Update, Privacy Policy, Terms, Feedback & Open Source Links Section
+                    _buildLinkTile(
+                      icon: Icons.system_update_rounded,
+                      title: 'New Update',
+                      subtitle: updateSubtitle,
+                      onTap: () => _handleNewUpdateTap(dialogContext),
+                      isDark: isDark,
+                      showRedDot: hasUpdate,
+                      isLoading: updateState.status == AppUpdateStatus.checking,
+                    ),
+                    const SizedBox(height: 10),
+                    _buildLinkTile(
+                      icon: Icons.privacy_tip_outlined,
+                      title: 'Privacy Policy',
+                      subtitle: 'Read our data protection & privacy terms',
+                      onTap: () => _openUrl(privacyPolicyUrl),
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 10),
+                    _buildLinkTile(
+                      icon: Icons.description_outlined,
+                      title: 'Terms & Conditions',
+                      subtitle: 'Read our service terms & legal disclaimer',
+                      onTap: () => _openUrl(termsAndConditionsUrl),
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 10),
+                    _buildLinkTile(
+                      icon: Icons.feedback_outlined,
+                      title: 'Feedback & Support',
+                      subtitle: 'Share suggestions or get technical help',
+                      onTap: () => _openUrl(feedbackUrl),
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 10),
+                    _buildLinkTile(
+                      icon: Icons.code_rounded,
+                      title: 'Source Code & License',
+                      subtitle: 'Open source under GNU AGPLv3 on GitHub',
+                      onTap: () => _openUrl(githubSourceUrl),
+                      isDark: isDark,
+                    ),
+                    const SizedBox(height: 22),
+
+                    // 5. Done Button
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryColor,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          elevation: 1,
+                        ),
+                        child: const Text(
+                          'Done',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -1637,9 +1742,11 @@ class _HomeScreenState extends State<HomeScreen>
     required String subtitle,
     required VoidCallback onTap,
     required bool isDark,
+    bool showRedDot = false,
+    bool isLoading = false,
   }) {
     return InkWell(
-      onTap: onTap,
+      onTap: isLoading ? null : onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1647,52 +1754,103 @@ class _HomeScreenState extends State<HomeScreen>
           color: isDark ? AppTheme.darkSurfaceVariant : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isDark ? Colors.grey.shade800 : Colors.grey.shade300,
+            color: showRedDot
+                ? const Color(0xFFE53935).withValues(alpha: 0.45)
+                : (isDark ? Colors.grey.shade800 : Colors.grey.shade300),
           ),
         ),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                icon,
-                size: 20,
-                color: AppTheme.primaryColor,
-              ),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+                if (showRedDot)
+                  Positioned(
+                    right: -3,
+                    top: -3,
+                    child: Container(
+                      width: 11,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE53935),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark ? AppTheme.darkSurfaceVariant : Colors.white,
+                          width: 1.8,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? Colors.white : Colors.grey.shade900,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : Colors.grey.shade900,
+                          ),
+                        ),
+                      ),
+                      if (showRedDot) ...[
+                        const SizedBox(width: 7),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE53935),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
                     style: TextStyle(
                       fontSize: 11.5,
-                      color: isDark ? Colors.white54 : Colors.grey.shade500,
+                      color: showRedDot
+                          ? const Color(0xFFE53935)
+                          : (isDark ? Colors.white54 : Colors.grey.shade500),
+                      fontWeight: showRedDot ? FontWeight.w600 : FontWeight.normal,
                     ),
                   ),
                 ],
               ),
             ),
-            Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 14,
-              color: isDark ? Colors.white38 : Colors.grey.shade400,
-            ),
+            if (isLoading)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 14,
+                color: isDark ? Colors.white38 : Colors.grey.shade400,
+              ),
           ],
         ),
       ),
